@@ -1,0 +1,15 @@
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+  color: hsl(var(--foreground));
+  transition: all 0.1s ease;
+}
+
+.cmdk-item[data-selected="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  color: hsl(var(--primary));
+}

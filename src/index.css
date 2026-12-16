@@ -1,0 +1,130 @@
+﻿@import "tailwindcss";
+
+@theme {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-primary: var(--primary);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-fg);
+  --color-destructive: var(--destructive);
+}
+
+:root {
+  --bg: #ffffff;
+  --fg: #050505;
+  --primary: #2563eb;
+  --border: #000000;
+  --muted: #f4f4f5;
+  --muted-fg: #71717a;
+  --destructive: #ef4444; 
+  --radius: 0px; 
+}
+
+.dark {
+  --bg: #050505;
+  --fg: #fafafa;
+  --primary: #3b82f6;
+  --border: #1f1f1f;
+  --muted: #1c1c1c;
+  --muted-fg: #a1a1aa;
+  --destructive: #f87171; 
+}
+
+@layer base {
+  body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-feature-settings: "rlig" 1, "calt" 1, "ss01" 1;
+    background-image: radial-gradient(circle at 50% -20%, rgba(59, 130, 246, 0.1) 0%, transparent 60%);
+  }
+}
+
+.glass-panel, .glass-card {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0 !important;
+  backdrop-filter: none !important;
+}
+
+.text-gradient {
+  background: linear-gradient(180deg, var(--fg) 0%, var(--muted-fg) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+input, select, textarea {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  transition: all 0.2s;
+  outline: none;
+  color: var(--fg);
+}
+
+input:focus, select:focus, textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+button {
+  border-radius: 0;
+  transition: all 0.2s;
+}
+
+/* Global Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--muted-fg);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--fg);
+}
+
+/* Sleek Menu Scrollbar */
+.sleek-scrollbar::-webkit-scrollbar {
+  width: 3px;
+}
+.sleek-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sleek-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  transition: background 0.2s ease;
+}
+.sleek-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: var(--muted-fg);
+}
+.sleek-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}
+
+/* Hidden Scrollbar */
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  @page { margin: 0; }
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background-color: white !important;
+    background-image: none !important;
+    color: black !important;
+  }
+  .glass-panel, .glass-card {
+    border: none !important;
+  }
+}

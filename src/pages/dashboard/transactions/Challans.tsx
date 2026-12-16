@@ -1,0 +1,600 @@
+import { useEffect, useState, useMemo } from 'react'
+import { supabase } from '@/lib/supabase'
+import { useOrganization } from '@/hooks/useOrganization'
+import { Button } from '@/components/ui/Button'
+import { TableSkeleton } from '@/components/ui/Skeleton'
+import { Modal, ConfirmDialog } from '@/components/ui/Modal'
+import { toast } from '@/components/ui/Toast'
+import { Eye, Plus, Search, Truck, CheckCircle2, Trash2, TrendingUp, XCircle } from 'lucide-react'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+type Customer = { id: string; display_name: string }
+type Product = { id: string; name: string; selling_price: number; hsn_code?: string }
+
+type LineItem = {
+  product_id: string
+  description: string
+  qty: number
+  unit: string
+  rate: number
+  amount: number
+}
+
+type Challan = {
+  id: string
+  challan_number: string
+  challan_date: string
+  vehicle_number: string | null
+  status: string
+  grand_total: number
+  notes: string | null
+  customers: { display_name: string } | null
+}
+
+// ─── Status config ────────────────────────────────────────────────────────────
+const STATUS_STYLES: Record<string, string> = {
+  OPEN:      'border-l-4 border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-900/30',
+  BILLED:    'border-l-4 border-green-500 text-green-700 bg-green-50 dark:bg-green-900/30',
+  CANCELLED: 'border-l-4 border-red-500 text-red-700 bg-red-50 dark:bg-red-900/30',
+}
+
+const STATUSES = ['ALL', 'OPEN', 'BILLED', 'CANCELLED']
+
+const todayStr = () => new Date().toISOString().split('T')[0]
+
+const emptyLine = (): LineItem => ({
+  product_id: '',
+  description: '',
+  qty: 1,
+  unit: 'PCS',
+  rate: 0,
+  amount: 0,
+})
+
+// ─── Component ────────────────────────────────────────────────────────────────
+export function Challans() {
+  const { currentOrg } = useOrganization()
+
+  // List state
+  const [challans, setChallans] = useState<Challan[]>([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch]   = useState('')
+  const [filter, setFilter]   = useState('ALL')
+  const [viewId, setViewId] = useState<string|null>(null)
+  const [viewLines, setViewLines] = useState<any[]>([])
+  const [viewLoading, setViewLoading] = useState(false)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  // Form state
+  const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving]     = useState(false)
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [products, setProducts]   = useState<Product[]>([])
+
+  // Customer quick-add
+  const [showNewCustomer, setShowNewCustomer] = useState(false)
+  const [newCustomerName, setNewCustomerName] = useState('')
+  const [newCustomerPhone, setNewCustomerPhone] = useState('')
+  const [savingCustomer, setSavingCustomer] = useState(false)
+
+  // Form fields
+  const [challanNumber, setChallanNumber] = useState('')
+  const [customerId, setCustomerId]       = useState('')
+  const [challanDate, setChallanDate]     = useState(todayStr())
+  const [vehicleNumber, setVehicleNumber] = useState('')
+  const [notes, setNotes]                 = useState('')
+  const [lines, setLines]                 = useState<LineItem[]>([emptyLine()])
+
+  // ── Fetch ──────────────────────────────────────────────────────────────────
+  const fetchChallans = async () => {
+    if (!currentOrg) return
+    setLoading(true)
+    const { data, error } = await supabase
+      .from('challans')
+      .select('*, customers(display_name)')
+      .eq('organization_id', currentOrg.id)
+      .order('created_at', { ascending: false })
+    if (error) { toast('Failed to load challans', 'error'); setLoading(false); return }
+    if (data) setChallans(data as Challan[])
+    setLoading(false)
+  }
+
+  const fetchDropdowns = async () => {
+    if (!currentOrg) return
+    const [cRes, _trRes, pRes] = await Promise.all([
+      supabase.from('customers').select('id, display_name').eq('organization_id', currentOrg.id),
+      supabase.from('transports').select('id, name').eq('organization_id', currentOrg.id),
+      supabase.from('products').select('id, name, selling_price, hsn_code').eq('organization_id', currentOrg.id),
+    ])
+    if (cRes.data) setCustomers(cRes.data as Customer[])
+    if (pRes.data) setProducts(pRes.data as Product[])
+  }
+
+  useEffect(() => {
+    if (currentOrg) { fetchChallans(); fetchDropdowns() }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentOrg])
+
+  // ── Form helpers ───────────────────────────────────────────────────────────
+  const openForm = () => {
+    const count = challans.length + 1
+    setChallanNumber('CH-' + String(count).padStart(3, '0'))
+    setCustomerId('')
+    setChallanDate(todayStr())
+    setVehicleNumber('')
+    setNotes('')
+    setLines([emptyLine()])
+    setShowForm(true)
+  }
+
+  const updateLine = (i: number, field: keyof LineItem, value: string | number) => {
+    setLines(prev => {
+      const next = [...prev]
+      const line: LineItem = { ...next[i], [field]: value }
+      if (field === 'product_id') {
+        const prod = products.find(p => p.id === String(value))
+        if (prod) {
+          line.description = prod.name
+          line.rate        = prod.selling_price
+        }
+      }
+      line.amount = Number(line.qty) * Number(line.rate)
+      next[i] = line
+      return next
+    })
+  }
+
+  const addLine    = () => setLines(prev => [...prev, emptyLine()])
+  const removeLine = (i: number) => setLines(prev => prev.filter((_, idx) => idx !== i))
+
+  // ── Totals ─────────────────────────────────────────────────────────────────
+  const grandTotal = lines.reduce((s, l) => s + l.qty * l.rate, 0)
+
+  // ── Quick-add customer ─────────────────────────────────────────────────────
+  const handleAddCustomer = async () => {
+    if (!currentOrg || !newCustomerName.trim()) return
+    setSavingCustomer(true)
+    const { data, error } = await supabase
+      .from('customers')
+      .insert({ organization_id: currentOrg.id, display_name: newCustomerName.trim(), phone: newCustomerPhone.trim() || null })
+      .select('id, display_name')
+      .single()
+    if (error) { toast('Failed to add customer: ' + error.message, 'error') }
+    else {
+      setCustomers(prev => [...prev, data])
+      setCustomerId(data.id)
+      setNewCustomerName('')
+      setShowNewCustomer(false)
+      toast('Customer added!', 'success')
+    }
+    setSavingCustomer(false)
+  }
+
+  // ── Save ───────────────────────────────────────────────────────────────────
+  const handleSave = async () => {
+    if (!currentOrg) return
+    if (!challanNumber.trim()) { toast('Challan number is required', 'error'); return }
+    if (!customerId)           { toast('Please select a customer', 'error'); return }
+
+    setSaving(true)
+    const { data: challan, error } = await supabase
+      .from('challans')
+      .insert({
+        organization_id: currentOrg.id,
+        challan_number:  challanNumber.trim(),
+        customer_id:     customerId,
+        challan_date:    challanDate,
+        vehicle_number:  vehicleNumber.trim() || null,
+        notes:           notes.trim() || null,
+        status:          'OPEN',
+        grand_total:     grandTotal,
+      })
+      .select()
+      .single()
+
+    if (error || !challan) {
+      toast(error?.message ?? 'Failed to create challan', 'error')
+      setSaving(false)
+      return
+    }
+
+    const lineRows = lines
+      .filter(l => l.qty > 0)
+      .map(l => ({
+        challan_id:  (challan as { id: string }).id,
+        product_id:  l.product_id || null,
+        description: l.description,
+        quantity:    l.qty,
+        unit:        l.unit,
+        rate:        l.rate,
+        amount:      l.amount,
+      }))
+
+    if (lineRows.length > 0) {
+      const { error: lineErr } = await supabase.from('challan_lines').insert(lineRows)
+      if (lineErr) toast('Challan saved but lines failed: ' + lineErr.message, 'warning')
+    }
+
+    toast('Delivery challan created!', 'success')
+    setShowForm(false)
+    fetchChallans()
+    setSaving(false)
+  }
+
+  // ── Delete ─────────────────────────────────────────────────────────────────
+  const openDetail = async (id: string) => {
+    setViewId(id); setViewLoading(true)
+    const { data } = await supabase.from('challan_lines').select('*, products(name, hsn_code)').eq('challan_id', id)
+    setViewLines(data || []); setViewLoading(false)
+  }
+  const handleDelete = async () => {
+    if (!deleteId) return
+    setDeleting(true)
+    const { error } = await supabase.from('challans').delete().eq('id', deleteId)
+    if (error) toast('Failed to delete challan: ' + error.message, 'error')
+    else { toast('Delivery challan deleted', 'success'); fetchChallans() }
+    setDeleteId(null)
+    setDeleting(false)
+  }
+
+  // ── Filtered list ──────────────────────────────────────────────────────────
+  const filtered = useMemo(() => {
+    let result = challans
+    if (filter !== 'ALL') result = result.filter(o => o.status === filter)
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      result = result.filter(o =>
+        o.challan_number.toLowerCase().includes(q) ||
+        (o.customers?.display_name ?? '').toLowerCase().includes(q) ||
+        (o.vehicle_number ?? '').toLowerCase().includes(q)
+      )
+    }
+    return result
+  }, [challans, filter, search])
+
+  // ── Stats ──────────────────────────────────────────────────────────────────
+  const currency    = currentOrg?.currency ?? '₹'
+  const fmt         = (n: number) => `${currency} ${n.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+  
+  const openCount      = challans.filter(o => o.status === 'OPEN').length
+  const billedCount    = challans.filter(o => o.status === 'BILLED').length
+  const cancelledCount = challans.filter(o => o.status === 'CANCELLED').length
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  return (
+    <div className="p-8 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
+
+      {/* ── Header ── */}
+      <div className="flex justify-between items-end">
+        <div>
+          <h1 className="text-4xl font-black uppercase tracking-tighter">Delivery Challans</h1>
+          <p className="text-muted-foreground mt-2 font-mono text-sm">
+            {challans.length} challans recorded
+          </p>
+        </div>
+        <Button onClick={openForm} className="h-12 px-6 rounded-none uppercase font-bold tracking-widest bg-primary text-white">
+          <Plus className="mr-2 h-4 w-4" /> New Challan
+        </Button>
+      </div>
+
+      {/* ── Stats ── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 md:grid-cols-4 gap-4">
+        {[
+          { label: 'Total Challans',  value: String(challans.length), icon: Truck,       color: 'border-t-primary'      },
+          { label: 'Open',            value: String(openCount),       icon: TrendingUp,  color: 'border-t-blue-500'     },
+          { label: 'Billed',          value: String(billedCount),     icon: CheckCircle2,color: 'border-t-green-500'    },
+          { label: 'Cancelled',       value: String(cancelledCount),  icon: XCircle,     color: 'border-t-red-500'      },
+        ].map(s => (
+          <div key={s.label} className={`border border-border border-t-4 ${s.color} p-5 bg-background`}>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">{s.label}</p>
+              <s.icon className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <p className="text-xl font-black">{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Filters + Search ── */}
+      <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+        <div className="flex border border-border divide-x divide-border rounded-none">
+          {STATUSES.map(f => (
+            <button key={f} onClick={() => setFilter(f)}
+              className={`px-4 py-2 text-xs font-black uppercase tracking-widest transition-colors ${filter === f ? 'bg-foreground text-background' : 'bg-background text-muted-foreground hover:text-foreground'}`}>
+              {f}{f !== 'ALL' && <span className="ml-1 opacity-60">({challans.filter(o => o.status === f).length})</span>}
+            </button>
+          ))}
+        </div>
+        <div className="relative flex-1 max-w-xs">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search challans..."
+            className="w-full border border-border bg-background pl-9 pr-4 py-2 text-sm rounded-none focus:outline-none focus:border-primary" />
+        </div>
+        {(search || filter !== 'ALL') && (
+          <button onClick={() => { setSearch(''); setFilter('ALL') }}
+            className="text-xs font-bold text-muted-foreground hover:text-foreground underline underline-offset-2">
+            Clear filters
+          </button>
+        )}
+      </div>
+
+      {/* ── Table ── */}
+      {loading ? (
+        <TableSkeleton rows={6} cols={7} />
+      ) : filtered.length === 0 ? (
+        <div className="border border-dashed border-border rounded-none p-16 text-center space-y-4">
+          <Truck className="h-12 w-12 text-muted-foreground/40 mx-auto" />
+          <div>
+            <p className="font-black text-lg">
+              {search || filter !== 'ALL' ? 'No challans match your filters' : 'No delivery challans yet'}
+            </p>
+            <p className="text-muted-foreground text-sm mt-1">
+              {search || filter !== 'ALL' ? 'Try clearing the search or filter.' : 'Create your first challan to dispatch goods.'}
+            </p>
+          </div>
+          {!search && filter === 'ALL' && (
+            <Button onClick={openForm} className="rounded-none bg-primary text-white font-bold uppercase tracking-widest">
+              <Plus className="mr-2 h-4 w-4" /> Create First Challan
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="border border-border rounded-none overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/30">
+                {['Challan #', 'Date', 'Customer', 'Vehicle #', 'Status', 'Grand Total', 'Actions'].map(h => (
+                  <th key={h} className="text-left px-4 py-3 font-black text-xs uppercase tracking-widest">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {filtered.map(o => (
+                <tr key={o.id} className="hover:bg-muted/40 transition-colors group">
+                  <td className="px-4 py-3 font-mono font-bold">{o.challan_number}</td>
+                  <td className="px-4 py-3 text-muted-foreground tabular-nums">{o.challan_date}</td>
+                  <td className="px-4 py-3 font-medium">
+                    {o.customers?.display_name ?? <span className="text-muted-foreground italic">Unknown</span>}
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">{o.vehicle_number ?? '—'}</td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-block border text-[10px] font-black uppercase tracking-widest px-2 py-1 rounded-none ${STATUS_STYLES[o.status] ?? STATUS_STYLES.OPEN}`}>
+                      {o.status}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 font-mono font-bold">{fmt(o.grand_total)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex gap-1">
+                      <button onClick={() => openDetail(o.id)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors" title="View"><Eye className="h-4 w-4" /></button>
+                      <button onClick={() => setDeleteId(o.id)} className="p-1.5 text-muted-foreground hover:text-red-600 transition-colors"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-border bg-muted/20">
+                <td colSpan={5} className="px-4 py-3 text-xs font-black uppercase tracking-widest text-muted-foreground">
+                  {filtered.length} {filtered.length === 1 ? 'challan' : 'challans'}
+                </td>
+                <td className="px-4 py-3 font-mono font-black">
+                  {fmt(filtered.reduce((s, o) => s + o.grand_total, 0))}
+                </td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+
+      {/* ── Create Challan Modal ── */}
+      <Modal open={showForm} onClose={() => setShowForm(false)} title="New Delivery Challan" size="lg">
+        <div className="space-y-5 max-h-[75vh] overflow-y-auto pr-1">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-black uppercase tracking-widest mb-1">Challan Number *</label>
+              <input value={challanNumber} onChange={e => setChallanNumber(e.target.value)}
+                className="w-full border border-border bg-background px-3 py-2 text-sm rounded-none focus:outline-none focus:border-primary font-mono" />
+            </div>
+            <div>
+              <label className="block text-xs font-black uppercase tracking-widest mb-1">Customer *</label>
+              <select value={customerId} onChange={e => setCustomerId(e.target.value)}
+                className="w-full border border-border bg-background px-3 py-2 text-sm rounded-none focus:outline-none focus:border-primary">
+                <option value="">Select customer...</option>
+                {customers.map(c => <option key={c.id} value={c.id}>{c.display_name}</option>)}
+              </select>
+              {!showNewCustomer ? (
+                <button type="button" onClick={() => setShowNewCustomer(true)}
+                  className="mt-1 text-xs text-primary font-bold hover:underline flex items-center gap-1">
+                  <Plus className="h-3 w-3" /> Add new customer
+                </button>
+              ) : (
+                <div className="mt-2 flex gap-2 items-center">
+                  <input
+                    autoFocus
+                    value={newCustomerName}
+                    onChange={e => setNewCustomerName(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustomer() } }}
+                    placeholder="Name *"
+                    className="flex-1 border border-primary bg-background px-2 py-1 text-xs rounded-none focus:outline-none"
+                  />
+                  <input
+                    value={newCustomerPhone}
+                    onChange={e => setNewCustomerPhone(e.target.value)}
+                    placeholder="Phone"
+                    className="w-24 border border-border bg-background px-2 py-1 text-xs rounded-none focus:outline-none"
+                  />
+                  <button type="button" onClick={handleAddCustomer} disabled={savingCustomer || !newCustomerName.trim()}
+                    className="px-3 py-1 text-xs bg-primary text-white font-bold rounded-none disabled:opacity-50">
+                    {savingCustomer ? '...' : 'Save'}
+                  </button>
+                  <button type="button" onClick={() => { setShowNewCustomer(false); setNewCustomerName(''); setNewCustomerPhone('') }}
+                    className="px-2 py-1 text-xs border border-border font-bold rounded-none">
+                    ✕
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-black uppercase tracking-widest mb-1">Date *</label>
+              <input type="date" value={challanDate} onChange={e => setChallanDate(e.target.value)}
+                className="w-full border border-border bg-background px-3 py-2 text-sm rounded-none focus:outline-none focus:border-primary" />
+            </div>
+            <div>
+              <label className="block text-xs font-black uppercase tracking-widest mb-1">Vehicle Number</label>
+              <input value={vehicleNumber} onChange={e => setVehicleNumber(e.target.value)} placeholder="e.g. GJ-05-XX-1234"
+                className="w-full border border-border bg-background px-3 py-2 text-sm rounded-none focus:outline-none focus:border-primary" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-black uppercase tracking-widest mb-1">Notes</label>
+            <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
+              className="w-full border border-border bg-background px-3 py-2 text-sm rounded-none focus:outline-none focus:border-primary resize-none" />
+          </div>
+
+          {/* Line Items */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-black uppercase tracking-widest">Line Items</label>
+              <button onClick={addLine}
+                className="text-xs font-black uppercase tracking-widest text-primary hover:underline flex items-center gap-1">
+                <Plus className="h-3 w-3" /> Add Row
+              </button>
+            </div>
+
+            <div className="border border-border rounded-none overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-muted/30">
+                    {['Product', 'Description', 'Qty', 'Unit', 'Rate', 'Amount', ''].map(h => (
+                      <th key={h} className="px-2 py-2 text-left font-black uppercase tracking-widest whitespace-nowrap">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {lines.map((line, i) => (
+                    <tr key={i}>
+                      <td className="px-1 py-1">
+                        <select value={line.product_id} onChange={e => updateLine(i, 'product_id', e.target.value)}
+                          className="border border-border bg-background px-1 py-1 rounded-none text-xs focus:outline-none focus:border-primary w-32">
+                          <option value="">—</option>
+                          {products.map(p => <option key={p.id} value={p.id}>{p.name}{p.hsn_code ? ` [${p.hsn_code}]` : ""}</option>)}
+                        </select>
+                      </td>
+                      <td className="px-1 py-1">
+                        <input value={line.description} onChange={e => updateLine(i, 'description', e.target.value)}
+                          className="border border-border bg-background px-1 py-1 rounded-none text-xs focus:outline-none focus:border-primary w-32" />
+                      </td>
+                      <td className="px-1 py-1">
+                        <input type="number" min="0" value={line.qty}
+                          onChange={e => updateLine(i, 'qty', parseFloat(e.target.value) || 0)}
+                          className="border border-border bg-background px-1 py-1 rounded-none text-xs focus:outline-none focus:border-primary w-20 tabular-nums" />
+                      </td>
+                      <td className="px-1 py-1">
+                        <input value={line.unit} onChange={e => updateLine(i, 'unit', e.target.value)}
+                          className="border border-border bg-background px-1 py-1 rounded-none text-xs focus:outline-none focus:border-primary w-16" />
+                      </td>
+                      <td className="px-1 py-1">
+                        <input type="number" min="0" step="0.01" value={line.rate}
+                          onChange={e => updateLine(i, 'rate', parseFloat(e.target.value) || 0)}
+                          className="border border-border bg-background px-1 py-1 rounded-none text-xs focus:outline-none focus:border-primary w-24 tabular-nums" />
+                      </td>
+                      <td className="px-2 py-1 font-mono tabular-nums text-right whitespace-nowrap">
+                        {line.amount.toFixed(2)}
+                      </td>
+                      <td className="px-1 py-1">
+                        {lines.length > 1 && (
+                          <button onClick={() => removeLine(i)}
+                            className="text-red-500 hover:text-red-700 transition-colors">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-3 flex justify-end gap-8 border-t border-border pt-2 text-sm text-muted-foreground">
+              <span className="font-black uppercase tracking-widest text-xs w-24 text-right">Grand Total</span>
+              <span className="font-mono font-black tabular-nums w-32 text-right text-foreground">{fmt(grandTotal)}</span>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2 border-t border-border">
+            <Button variant="outline" onClick={() => setShowForm(false)}
+              className="rounded-none font-black uppercase tracking-widest px-6">
+              Cancel
+            </Button>
+            <Button onClick={handleSave} disabled={saving}
+              className="rounded-none bg-primary text-white font-black uppercase tracking-widest px-6">
+              {saving ? 'Saving…' : 'Save Challan'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      
+      {viewId && (() => {
+        const rec = challans.find((x: any) => x.id === viewId)
+        if (!rec) return null
+        return (
+          <Modal open={!!viewId} onClose={() => { setViewId(null); setViewLines([]) }} title={`Detail: ${(rec as any).challan_number}`} size="lg">
+            <div className="space-y-4 p-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                <div><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Customer</p><p className="font-bold mt-1">{String((rec as any).customers?.display_name ?? '—')}</p></div>
+                <div><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Date</p><p className="font-bold mt-1">{String((rec as any).challan_date ?? '—')}</p></div>
+                <div><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Vehicle</p><p className="font-bold mt-1">{String((rec as any).vehicle_number ?? '—')}</p></div>
+                <div><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Status</p><p className="font-bold mt-1">{String((rec as any).status ?? '—')}</p></div>
+                <div><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Grand Total</p><p className="font-bold mt-1">{String((rec as any).grand_total ?? '—')}</p></div>
+              </div>
+              {viewLines.length > 0 && (
+                <div className="border-t border-border pt-4">
+                  <p className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-3">Line Items</p>
+                  {viewLoading ? <p className="text-sm text-muted-foreground">Loading...</p> : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead><tr className="border-b border-border bg-muted/20">{['Product','HSN','Qty','Rate','Amount'].map(h => <th key={h} className="text-left px-3 py-2 text-xs font-black uppercase tracking-widest">{h}</th>)}</tr></thead>
+                        <tbody className="divide-y divide-border">
+                          {viewLines.map((l: any, i: number) => (
+                            <tr key={i} className="hover:bg-muted/20">
+                              <td className="px-3 py-2 font-medium">{l.products?.name || l.description || '—'}</td>
+                              <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{l.products?.hsn_code || '—'}</td>
+                              <td className="px-3 py-2 tabular-nums">{l.qty ?? l.quantity ?? l.takas ?? '—'}</td>
+                              <td className="px-3 py-2 tabular-nums">{currentOrg?.currency}{Number(l.unit_price ?? l.rate ?? 0).toFixed(2)}</td>
+                              <td className="px-3 py-2 tabular-nums font-bold">{currentOrg?.currency}{Number(l.amount ?? l.line_total ?? (l.takas ?? 0) * (l.rate || 0)).toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+              {viewLines.length === 0 && !viewLoading && (
+                <p className="text-sm text-muted-foreground border-t border-border pt-3">No line items recorded.</p>
+              )}
+            </div>
+          </Modal>
+        )
+      })()}
+
+      <ConfirmDialog
+        open={!!deleteId}
+        title="Delete Challan"
+        message="This will permanently delete the delivery challan and all its line items. This action cannot be undone."
+        confirmLabel={deleting ? 'Deleting…' : 'Delete'}
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteId(null)}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,58 @@
+=== FYNANCE FULL AUDIT REPORT ===
+
+📁 src/hooks\useOrganization.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/lib\whatsapp.ts
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\accounting\ChartOfAccounts.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\accounting\TallyExport.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\accounting\TrialBalance.tsx
+   ❌ UX: table has no empty state check
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\crm\PrintBarcodes.tsx
+   ❌ UX: no loading state shown while fetching
+
+📁 src/pages\dashboard\crm\SalesPipeline.tsx
+   ❌ UX: no loading state shown while fetching
+
+📁 src/pages\dashboard\DashboardLayout.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\DashboardOverview.tsx
+   ❌ ERROR: fetch with no error handling
+   ❌ TYPES: 10 uses of 'any' type
+
+📁 src/pages\dashboard\reports\DayBook.tsx
+   ❌ TYPES: 7 uses of 'any' type
+
+📁 src/pages\dashboard\sales\CreateInvoice.tsx
+   ❌ UX: no loading state shown while fetching
+
+📁 src/pages\dashboard\sales\Invoices.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\tax\GSTNoticeRegister.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\tax\GSTR2B.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\tax\ITCWorkbench.tsx
+   ❌ UX: vendor select without quick-add
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\tax\TDSDeductees.tsx
+   ❌ ERROR: fetch with no error handling
+
+📁 src/pages\dashboard\tax\TDSTransactions.tsx
+   ❌ ERROR: fetch with no error handling
+
+
+Total files with issues: 17

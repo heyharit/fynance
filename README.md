@@ -1,32 +1,50 @@
-# React + TypeScript + Vite
+# Fynance
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+**Full-stack business accounting, GST/TDS compliance, textile workflow, and CRM SaaS dashboard.**
 
-Currently, two official plugins are available:
+Live Demo: [thehissa.web.app](https://thehissa.web.app)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Key Modules
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| Area | Capabilities |
+| :--- | :--- |
+| **Accounting & Ledgers** | Chart of Accounts, Journal Entries, Day Book, Bank Reconciliation, Trial Balance, Tally Export |
+| **Sales, Purchases & Vouchers** | Invoices, Simple Sales, Bills, Quotations/Orders, Challans, Credit/Debit Notes, Payment & Receipt Vouchers |
+| **Tax & Compliance (India)** | GSTR-1, GSTR-2B, ITC Workbench, Compliance Calendar, GST Notice Register, TDS Deductees & Transactions |
+| **Textile ERP Workflows** | Grey Orders & Challans, Mill Section, Job Work, Weaver Bills, LR Entries, Qualities, Weight Variation |
+| **CRM & Masters** | Customers, Vendors, Products, Sales Pipeline, Barcode Printing, Agents, Godowns, Transports, Units |
+| **Automations & UX** | WhatsApp automation helpers, Command Menu (`cmdk`), Fynance Academy, multi-organization auth guard |
 
-## Expanding the Oxlint configuration
+---
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+## Tech Stack
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+- **Frontend:** React 19, TypeScript, Vite, React Router 7, Tailwind CSS v4
+- **State, Forms & Validation:** TanStack Query, React Hook Form, Zod
+- **Data Viz & UI:** Recharts, Lucide React, `cmdk`, `react-barcode`, `date-fns`
+- **Backend:** Supabase (PostgreSQL, Auth, Organization Scoping)
+
+---
+
+## Local Setup
+
+```bash
+npm install
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Create a `.env` file with your Supabase project credentials:
+
+```env
+VITE_SUPABASE_URL=your_supabase_url
+VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+```
+
+Run the dev server or build for production:
+
+```bash
+npm run dev
+npm run build
+npm run lint
+```
